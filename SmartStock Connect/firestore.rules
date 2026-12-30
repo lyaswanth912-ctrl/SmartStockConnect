@@ -1,0 +1,103 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isVerifiedShop(uid) {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/shops/$(uid)) &&
+        get(/databases/$(database)/documents/shops/$(uid)).data.verified == true;
+    }
+
+    // Public lookup mapping Shop Licence ID -> Shop Email for licence-based login
+    match /licenceLookup/{licenceKey} {
+      allow read: if true;
+      allow create: if isSignedIn() && request.resource.data.uid == request.auth.uid;
+    }
+
+    // Shopkeeper profiles (uid == shop document id)
+    match /shops/{shopUid} {
+      allow read: if isSignedIn();
+      allow create: if isOwner(shopUid)
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.shopName is string
+        && request.resource.data.city is string
+        && request.resource.data.licenceNumber is string;
+      allow update: if isOwner(shopUid)
+        || (isVerifiedShop(request.auth.uid) &&
+            request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(['ratingSum', 'ratingCount', 'avgRating', 'completedOrders']));
+
+      // Shop-isolated inventory
+      match /inventory/{itemId} {
+        allow read, write: if isOwner(shopUid);
+      }
+
+      // Shop-isolated sales
+      match /sales/{saleId} {
+        allow read, write: if isOwner(shopUid);
+      }
+
+      // Shop-isolated expenses
+      match /expenses/{expenseId} {
+        allow read, write: if isOwner(shopUid);
+      }
+
+      // Shop-isolated stock requirements / watchlist
+      match /requirements/{reqId} {
+        allow read, write: if isOwner(shopUid);
+      }
+
+      // Shop-isolated notifications
+      match /notifications/{notifId} {
+        allow read, update, delete: if isOwner(shopUid);
+        allow create: if isSignedIn();
+      }
+    }
+
+    // City-level marketplace offers (only verified shopkeepers; never expired)
+    match /marketplaceOffers/{offerId} {
+      allow read: if isVerifiedShop(request.auth.uid);
+      allow create: if isVerifiedShop(request.auth.uid)
+        && request.resource.data.sellerUid == request.auth.uid
+        && request.resource.data.quantity > 0
+        && request.resource.data.discountedPrice > 0
+        && request.resource.data.expiryTimestamp > request.time.toMillis();
+      allow update: if isVerifiedShop(request.auth.uid)
+        && (resource.data.sellerUid == request.auth.uid ||
+            request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(['remainingQuantity', 'status', 'updatedAt']));
+      allow delete: if isVerifiedShop(request.auth.uid)
+        && resource.data.sellerUid == request.auth.uid;
+    }
+
+    // Shop-to-shop orders (7-step transaction lifecycle)
+    match /orders/{orderId} {
+      allow read: if isVerifiedShop(request.auth.uid)
+        && (resource.data.buyerUid == request.auth.uid || resource.data.sellerUid == request.auth.uid);
+      allow create: if isVerifiedShop(request.auth.uid)
+        && request.resource.data.buyerUid == request.auth.uid
+        && request.resource.data.status == 'placed';
+      allow update: if isVerifiedShop(request.auth.uid)
+        && (resource.data.buyerUid == request.auth.uid || resource.data.sellerUid == request.auth.uid);
+    }
+
+    // Verified seller ratings (only allowed on completed orders)
+    match /ratings/{ratingId} {
+      allow read: if isSignedIn();
+      allow create: if isVerifiedShop(request.auth.uid)
+        && request.resource.data.buyerUid == request.auth.uid
+        && request.resource.data.rating >= 1
+        && request.resource.data.rating <= 5
+        && exists(/databases/$(database)/documents/orders/$(request.resource.data.orderId))
+        && get(/databases/$(database)/documents/orders/$(request.resource.data.orderId)).data.buyerUid == request.auth.uid
+        && get(/databases/$(database)/documents/orders/$(request.resource.data.orderId)).data.status == 'completed';
+    }
+  }
+}
