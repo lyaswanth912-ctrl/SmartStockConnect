@@ -1,0 +1,25 @@
+{
+  "name": "smartstock-connect",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "AI-powered inventory management and city-level shop-to-shop marketplace for small and medium-sized retailers",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "firebase": "^10.14.1",
+    "html5-qrcode": "^2.3.8",
+    "lucide-react": "^0.454.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "react-router-dom": "^6.28.0",
+    "recharts": "^2.13.3"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^4.3.3",
+    "vite": "^5.4.10"
+  }
+}
